@@ -261,3 +261,44 @@ input:focus, textarea:focus { outline: 2px solid var(--navy-2); outline-offset: 
 /* keyboard open: give the screen back to the fields */
 body.typing .bottombar { display: none; }
 body.typing .toast { bottom: 16px; }
+
+/* ---------- Signature options (same as the Daily Report app) ---------- */
+@font-face { font-family: "STX Sig Classic"; src: url("../assets/fonts/sig-classic.woff2") format("woff2"); font-display: swap; }
+@font-face { font-family: "STX Sig Formal"; src: url("../assets/fonts/sig-formal.woff2") format("woff2"); font-display: swap; }
+@font-face { font-family: "STX Sig Bold"; src: url("../assets/fonts/sig-bold.woff2") format("woff2"); font-display: swap; }
+@font-face { font-family: "STX Sig Pen"; src: url("../assets/fonts/sig-pen.woff2") format("woff2"); font-display: swap; }
+.sig-mode { margin-bottom: 12px; }
+.sig-mode button { font-size: 13px; letter-spacing: 0; }
+.sig-mode button.on { background: var(--navy); color: #fff; }
+.sig-panel label { margin-bottom: 8px; }
+.sig-styles { display: grid; gap: 8px; margin-bottom: 4px; }
+.sig-style {
+  display: flex; flex-direction: column; align-items: flex-start; gap: 2px; width: 100%;
+  border: 2px solid var(--line); background: #fff; border-radius: 12px; padding: 8px 12px;
+  text-align: left; color: var(--ink); overflow: hidden; font-family: inherit; cursor: pointer;
+}
+.sig-style.on { border-color: var(--navy); box-shadow: inset 0 0 0 1px var(--navy); background: #f4f7fb; }
+.sig-style-name { line-height: 1.35; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%; color: #142033; padding: 2px 4px 0 2px; }
+.sig-style-label { font-size: 11px; font-weight: 800; letter-spacing: .08em; text-transform: uppercase; color: var(--muted); }
+.sig-style.on .sig-style-label { color: var(--navy); }
+.mysig-box { display: block; background: #fff; border: 1px solid var(--line); border-radius: 10px; padding: 10px; margin: 6px 0 8px; text-align: center; }
+.mysig-box img { max-width: 100%; max-height: 90px; display: inline-block; }
+.row2 { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.row2 .btn { margin: 0; }
+.btn-gold { background: #c49a36; color: #1b2430; }
+.btn-crop { background: rgba(255,255,255,.12); color: #fff; }
+.from-daily { margin-top: 10px; }
+
+/* Crop screen for "My signature" */
+#crop {
+  position: fixed; inset: 0; z-index: 60; background: #0b1a2e; color: #fff;
+  display: flex; flex-direction: column; gap: 8px;
+  padding: calc(10px + var(--safe-top)) 12px calc(10px + var(--safe-bottom));
+}
+.crop-top { display: flex; flex-direction: column; gap: 2px; }
+.crop-top span { font-size: 13px; color: rgba(255,252,245,.75); }
+.crop-stage { flex: 1; display: flex; align-items: center; justify-content: center; min-height: 0; }
+.crop-stage canvas { touch-action: none; border-radius: 6px; }
+.crop-tools { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+.crop-tools .btn { font-size: 14px; padding: 10px 4px; }
+.crop-nav { display: grid; grid-template-columns: 1fr 1.4fr; gap: 8px; }

@@ -1,12 +1,13 @@
 // Offline support: caches the app so it opens with no cell signal.
 // Bump VERSION whenever you change any file so phones pick up the update.
-const VERSION = "stx-tti-v10";
+const VERSION = "stx-tti-v11";
 const FILES = [
   "./", "index.html", "css/style.css", "manifest.webmanifest",
-  "js/items.js", "js/signature.js", "js/pdf.js", "js/app.js",
+  "js/items.js", "js/signature.js", "js/mysig.js", "js/pdf.js", "js/app.js",
   "vendor/jspdf.umd.min.js", "assets/logo.js", "assets/stx-logo.jpg",
   "assets/icon-180.png", "assets/icon-192.png", "assets/icon-512.png",
   "assets/icon-maskable-512.png", "assets/favicon-32.png", "assets/icon.svg",
+  "assets/fonts/sig-classic.woff2", "assets/fonts/sig-formal.woff2", "assets/fonts/sig-bold.woff2", "assets/fonts/sig-pen.woff2",
 ];
 self.addEventListener("install", (e) => {
   e.waitUntil(caches.open(VERSION).then((c) => c.addAll(FILES)).then(() => self.skipWaiting()));

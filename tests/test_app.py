@@ -117,8 +117,8 @@ class Phone:
         self.page.wait_for_function("window.STX_app.state.photos.every(Boolean)")
 
     def sign(self):
-        self.page.locator("#sig").scroll_into_view_if_needed()
-        self.page.wait_for_timeout(100)
+        self.page.evaluate("document.getElementById('sig').scrollIntoView({block: 'center'})")
+        self.page.wait_for_timeout(150)
         box = self.page.locator("#sig").bounding_box()
         x, y = box["x"] + 30, box["y"] + box["height"] - 70
         self.page.mouse.move(x, y)
@@ -644,3 +644,186 @@ def test_long_job_name_and_many_other_items(phone):
     pages = pdf_pages(path)
     assert "Extra tool number 10" in pages[0]          # all 10 others fit on page 1
     assert len(pages) == 2
+
+
+# ---------------------------------------------------------------- signature options (same as Daily Report app)
+def pdf_page_images(path, page_index):
+    return len(PdfReader(path).pages[page_index].images)
+
+
+def crop_close_to_signature(p):
+    """Drag the 4 crop corners from their defaults to just around the signature on the paper."""
+    p.wait_for_selector("#cropCanvas")
+    box = p.locator("#cropCanvas").bounding_box()
+    at = lambda fx, fy: (box["x"] + box["width"] * fx, box["y"] + box["height"] * fy)
+    moves = [((0.06, 0.06), (0.20, 0.36)), ((0.94, 0.06), (0.82, 0.36)),
+             ((0.94, 0.94), (0.82, 0.70)), ((0.06, 0.94), (0.20, 0.70))]
+    for (fx, fy), (tx, ty) in moves:
+        p.mouse.move(*at(fx, fy)); p.mouse.down()
+        for k in range(1, 9):
+            p.mouse.move(*at(fx + (tx - fx) * k / 8, fy + (ty - fy) * k / 8))
+        p.mouse.up()
+
+
+def go_to_sign_without_signing(phone, **info):
+    phone.to_sign_screen(**info)
+    assert not phone.page.evaluate("window.STX_app.state.signature")
+
+
+def test_sign_screen_has_three_options(phone):
+    p = phone.page
+    go_to_sign_without_signing(phone)
+    for mode, label in [("draw", "Draw it"), ("type", "Pick a style"), ("photo", "My signature")]:
+        expect(p.locator(f'.sig-mode [data-sigmode="{mode}"]')).to_have_text(label)
+    expect(p.locator('.sig-mode [data-sigmode="draw"]')).to_have_class(re.compile(r"\bon\b"))
+    expect(p.locator('[data-sigpanel="draw"]')).to_be_visible()
+    expect(p.locator('[data-sigpanel="type"]')).to_be_hidden()
+
+
+def test_typed_signature_style(phone):
+    p = phone.page
+    go_to_sign_without_signing(phone, inspector="Jose Garcia")
+    p.click('.sig-mode [data-sigmode="type"]')
+    expect(p.locator(".sig-style")).to_have_count(4)
+    expect(p.locator(".sig-style-name").first).to_have_text("Jose Garcia")   # defaults to inspector
+    phone.next()
+    expect(p.locator('.screen[data-screen="sign"] .screen-errors')).to_contain_text("tap a signature style")
+    p.click('[data-sigstyle="formal"]')
+    p.wait_for_function("!!window.STX_app.state.signature")
+    expect(p.locator('[data-sigstyle="formal"]')).to_contain_text("Formal · Signed")
+    first = p.evaluate("window.STX_app.state.signature")
+    p.fill("#sigName", "J. Garcia")                       # changing the name redraws it
+    p.wait_for_function("(s) => window.STX_app.state.signature && window.STX_app.state.signature !== s", arg=first)
+    expect(p.locator(".sig-style-name").first).to_have_text("J. Garcia")
+    path, _ = phone.finish()
+    assert pdf_page_images(path, 1) >= 3                  # 2 trailer photos + signature
+    # the next inspection remembers the method and style
+    p.click("#btn-new")
+    phone.start()
+    st = p.evaluate("window.STX_app.state")
+    assert st["sigMode"] == "type" and st["sigStyle"] == "formal"
+
+
+def test_switching_methods_keeps_the_drawn_signature(phone):
+    p = phone.page
+    go_to_sign_without_signing(phone)
+    phone.sign()
+    drawn = p.evaluate("window.STX_app.state.signature")
+    p.click('.sig-mode [data-sigmode="type"]')
+    assert p.evaluate("window.STX_app.state.signature") is None   # must sign again with the new method
+    p.click('.sig-mode [data-sigmode="draw"]')
+    assert p.evaluate("window.STX_app.state.signature") == drawn
+
+
+def test_my_signature_from_paper_photo(phone):
+    p = phone.page
+    go_to_sign_without_signing(phone)
+    p.click('.sig-mode [data-sigmode="photo"]')
+    expect(p.locator('[data-sigpanel="photo"]')).to_contain_text("dark pen on plain white paper")
+    with p.expect_file_chooser() as fc:
+        p.click('[data-sigpanel="photo"] [data-sig-act="cam"]')
+    fc.value.set_files(os.path.join(FIX, "signature-on-paper.jpg"))
+    expect(p.locator("#crop")).to_be_visible()
+    expect(p.locator("#crop")).to_contain_text("Drag the 4 corners")
+    p.click('#crop [data-crop="rotate"]')                  # rotate twice = back to start
+    p.click('#crop [data-crop="rotate"]')
+    crop_close_to_signature(p)
+    p.click('#crop [data-crop="save"]')
+    expect(p.locator("#crop")).to_have_count(0, timeout=15000)
+    # captured from the sign screen → this inspection is signed with it, and it's saved for next time
+    st = p.evaluate("window.STX_app.state")
+    saved = p.evaluate("JSON.parse(localStorage.getItem('stx-tool-trailer-settings-v1')).mySig")
+    assert saved.startswith("data:image/png") and st["signature"] == saved
+    expect(p.locator('[data-sig-act="use"]')).to_contain_text("My signature · Signed")
+    # the cleaned signature is trimmed ink on a see-through background, wider than tall
+    info = p.evaluate("""(u) => new Promise(r => { const i = new Image(); i.onload = () => {
+        const c = document.createElement('canvas'); c.width = i.width; c.height = i.height;
+        const x = c.getContext('2d'); x.drawImage(i, 0, 0);
+        const d = x.getImageData(0, 0, c.width, c.height).data; let clear = 0, ink = 0;
+        for (let k = 3; k < d.length; k += 4) { if (d[k] === 0) clear++; else if (d[k] > 200) ink++; }
+        r({ w: i.width, h: i.height, clear, ink }); }; i.src = u; })""", saved)
+    assert info["w"] > info["h"] * 2.5 and info["clear"] > info["ink"] > 500   # just the signature, no frame
+    path, _ = phone.finish()
+    assert pdf_page_images(path, 1) >= 3
+
+
+def test_my_signature_in_settings_then_tap_to_sign(phone):
+    p = phone.page
+    p.click("#nav-settings")
+    expect(p.locator("#set-mysig")).to_contain_text("Take photo")
+    p.set_input_files("#mysig-lib", os.path.join(FIX, "signature-on-paper.jpg"))
+    crop_close_to_signature(p)
+    p.click('#crop [data-crop="save"]')
+    expect(p.locator("#crop")).to_have_count(0, timeout=15000)
+    expect(p.locator("#set-mysig img")).to_be_visible()
+    p.click("#nav-back")
+    go_to_sign_without_signing(phone)
+    p.click('.sig-mode [data-sigmode="photo"]')
+    assert p.evaluate("window.STX_app.state.signature") is None   # must tap to sign
+    p.click('[data-sig-act="use"]')
+    assert p.evaluate("window.STX_app.state.signature").startswith("data:image/png")
+    phone.finish()
+
+
+def test_blank_paper_photo_is_rejected(phone):
+    p = phone.page
+    p.click("#nav-settings")
+    p.set_input_files("#mysig-lib", os.path.join(FIX, "blank-paper.jpg"))
+    p.click('#crop [data-crop="save"]')
+    expect(p.locator("#toast")).to_contain_text("Couldn't find a signature")
+    expect(p.locator("#crop")).to_be_visible()
+    p.click('#crop [data-crop="cancel"]')
+    expect(p.locator("#crop")).to_have_count(0)
+    assert not p.evaluate("JSON.parse(localStorage.getItem('stx-tool-trailer-settings-v1') || '{}').mySig")
+
+
+def test_remove_saved_signature_unsigns_report(phone):
+    p = phone.page
+    p.click("#nav-settings")
+    p.set_input_files("#mysig-lib", os.path.join(FIX, "signature-on-paper.jpg"))
+    crop_close_to_signature(p)
+    p.click('#crop [data-crop="save"]')
+    expect(p.locator("#crop")).to_have_count(0, timeout=15000)
+    p.click("#nav-back")
+    go_to_sign_without_signing(phone)
+    p.click('.sig-mode [data-sigmode="photo"]')
+    p.click('[data-sig-act="use"]')
+    p.click("#nav-settings")
+    p.click('#set-mysig [data-sig-act="del"]')             # confirm() auto-accepted
+    expect(p.locator("#set-mysig")).to_contain_text("Take photo")
+    p.click("#nav-back")
+    assert p.evaluate("window.STX_app.state.signature") is None
+    phone.next()
+    expect(p.locator('.screen[data-screen="sign"] .screen-errors')).to_contain_text("signature is required")
+
+
+def test_uses_signature_saved_in_daily_report_app(phone):
+    p = phone.page
+    # what the Daily Report app (same site, railboss70.github.io) leaves in storage
+    sig_png = p.evaluate("""() => { const c = document.createElement('canvas'); c.width = 600; c.height = 160;
+        const x = c.getContext('2d'); x.strokeStyle = '#142033'; x.lineWidth = 8; x.beginPath(); x.moveTo(20, 120);
+        for (let i = 0; i < 560; i += 20) x.lineTo(20 + i, 80 + 40 * Math.sin(i / 30)); x.stroke(); return c.toDataURL('image/png'); }""")
+    p.evaluate("(u) => localStorage.setItem('stx-dps-pages-v1', JSON.stringify({ settings: { mySig: u, defaultName: 'Matt' } }))", sig_png)
+    p.reload()
+    go_to_sign_without_signing(phone)
+    p.click('.sig-mode [data-sigmode="photo"]')
+    p.click('[data-sig-act="daily"]')
+    assert p.evaluate("window.STX_app.state.signature") == sig_png       # signed with it right away
+    expect(p.locator('[data-sig-act="daily"]')).to_have_count(0)        # offer disappears once copied
+    path, _ = phone.finish()
+    assert pdf_page_images(path, 1) >= 3
+
+
+def test_old_draft_signature_still_shows(phone):
+    p = phone.page
+    go_to_sign_without_signing(phone)
+    phone.sign()
+    p.wait_for_timeout(400)
+    # simulate a draft saved by the previous version (no sigMode / sigDrawUrl)
+    p.evaluate("""() => { const k = 'stx-tool-trailer-draft-v1'; const d = JSON.parse(localStorage.getItem(k));
+        delete d.sigMode; delete d.sigDrawUrl; delete d.sigStyle; delete d.sigName; localStorage.setItem(k, JSON.stringify(d)); }""")
+    p.reload()
+    p.click("#btn-continue")
+    st = p.evaluate("window.STX_app.state")
+    assert st["sigMode"] == "draw" and st["signature"] and st["sigDrawUrl"] == st["signature"]
+    phone.finish()

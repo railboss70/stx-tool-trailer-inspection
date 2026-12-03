@@ -14,7 +14,11 @@ The app opens to a **home screen**, then walks through 5 steps. A header bar at 
    - Up to 10 **Other** items can be added or removed.
 3. **Other Requests:** optional free text.
 4. **Trailer Photos:** 2 required, taken with the camera, showing how clean the trailer is.
-5. **Review & Sign:** a summary of totals, overnight and repeat items, then the inspector's signature.
+5. **Review & Sign:** a summary of totals, overnight and repeat items, then the inspector's signature. There are three ways to sign, the same as the STX Daily Report app:
+   - **Draw it:** sign with a finger.
+   - **Pick a style:** your name in one of 4 signature fonts (Classic, Formal, Bold, Handwritten).
+   - **My signature:** your real signature, photographed once from paper. You drag 4 corners around it and the app cleans it into ink on a see-through background. It's saved on the phone (under Settings) and signs with one tap after that.
+   The app remembers the method and style you used last. On phones and browsers where the Daily Report app has already saved your signature, a **Use my signature from the Daily Report app** button copies it over. Both apps are on railboss70.github.io, so this works in the browser and on Android. iPhone home-screen apps keep separate storage, so on iPhone you take the photo once in each app.
 
 **Finish & create PDF** leads to **Share / Send PDF** (email, text, Teams, and so on) or **Save PDF to phone**.
 
@@ -24,7 +28,7 @@ You can't move to the next step until the current one is complete. A red box lis
 
 **Offline:** after the first visit the app works with no signal.
 
-**Settings (gear):** your name (fills in new inspections), the last inspections saved on this phone (you can remove them), Load last inspection PDF, Discard current inspection, and install tips.
+**Settings (gear):** your name (fills in new inspections), My signature (from paper), the last inspections saved on this phone (you can remove them), Load last inspection PDF, Discard current inspection, and install tips.
 
 ### Repeat items and loading last week's PDF
 Every PDF the app creates carries a hidden copy of its results. Anyone can tap **Load last inspection PDF** on the home screen, the Step 1 screen or Settings, and pick last week's PDF, even if it was made on someone else's phone and emailed or texted to them. The app then knows what was flagged last week, what was ordered, and the ETAs. Items flagged again show "Also flagged … on 11/12" and are pre-answered as repeats. The phone also remembers the last inspection of each trailer it finishes. It only reads PDFs this app created.
@@ -59,7 +63,7 @@ The icon is a chrome-silver, forward-slanted “STX” on STX blue (#28456F), wi
 After any change, bump `VERSION` in `sw.js` so phones load the new version.
 
 ## Tests
-`tests/test_app.py` runs the real app in a phone-sized browser. It has 28 end-to-end tests covering navigation and back buttons, validation on every step, the follow-up questions, Other items, photos and signature, autosave and restore, PDF content and page order, long and overflowing request lists, accented names and emoji, file-name cleanup, PDF import from another phone, Settings, and double-tap protection.
+`tests/test_app.py` runs the real app in a phone-sized browser. It has 37 end-to-end tests covering navigation and back buttons, validation on every step, the follow-up questions, Other items, photos, all three signature options (including cleaning up a signature photo and copying it from the Daily Report app), autosave and restore, PDF content and page order, long and overflowing request lists, accented names and emoji, file-name cleanup, PDF import from another phone, Settings, and double-tap protection.
 ```bash
 pip install pytest playwright pypdf
 python -m playwright install chromium
@@ -72,10 +76,11 @@ index.html               app screens
 css/style.css            styles
 js/items.js              inventory list + follow-up choices
 js/app.js                screens, navigation, validation, photos, autosave, import, settings
-js/signature.js          signature pad
+js/signature.js          signature pad (Draw it)
+js/mysig.js              Pick a style + My signature (ported from the Daily Report app)
 js/pdf.js                PDF builder + data stamp
 vendor/jspdf.umd.min.js  PDF library (jsPDF, MIT license)
-assets/                  logo + app icons (icon.svg is the editable source)
+assets/                  logo, app icons, signature fonts (assets/fonts, SIL Open Font License) (icon.svg is the editable source)
 sw.js, manifest.webmanifest  offline / home-screen app support
 tests/                   automated tests + fixtures
 examples/                sample PDFs and screenshots

@@ -1,7 +1,7 @@
 (function () {
   "use strict";
 
-  const APP_VERSION = "v2.1";
+  const APP_VERSION = "v2.2";
   const DRAFT_KEY = "stx-tool-trailer-draft-v1";
   const HISTORY_KEY = "stx-tool-trailer-history-v1";
   const SETTINGS_KEY = "stx-tool-trailer-settings-v1";
@@ -75,12 +75,20 @@
       ],
       requests: "",
       photos: [null, null], // { dataUrl, takenAt, w, h }
-      signature: null,
+      signature: null,     // the signature that goes on the PDF
+      sigMode: "draw",     // draw | type | photo  (same options as the Daily Report app)
+      sigStyle: "",        // typed style id when sigMode = type
+      sigName: "",         // name to sign when sigMode = type (defaults to inspector)
+      sigDrawUrl: "",      // what was drawn on the pad (kept when switching modes)
     };
   }
 
   let state = Object.assign(blankState(), readJSON(DRAFT_KEY, {}));
-  let settings = Object.assign({ name: "" }, readJSON(SETTINGS_KEY, {}));
+  let settings = Object.assign({ name: "", mySig: "", sigMode: "draw", sigStyle: "" }, readJSON(SETTINGS_KEY, {}));
+  // Drafts saved before signature options existed: the signature was always drawn.
+  if (state.signature && !state.sigDrawUrl && (!state.sigMode || state.sigMode === "draw")) state.sigDrawUrl = state.signature;
+  if (!["draw", "type", "photo"].includes(state.sigMode)) state.sigMode = "draw";
+  function saveSettings() { writeJSON(SETTINGS_KEY, settings); }
   let lastImported = null; // payload of a PDF loaded on the home screen
   let lastPdf = null;
 
@@ -187,6 +195,8 @@
     state = blankState();
     state.started = true;
     state.inspector = settings.name || "";
+    state.sigMode = settings.sigMode === "type" ? "type" : settings.sigMode === "photo" && settings.mySig ? "photo" : "draw";
+    state.sigStyle = settings.sigStyle || "";
     if (lastImported) {
       state.trailerId = lastImported.trailerId;
       state.job = lastImported.job || "";
@@ -240,11 +250,16 @@
     renderPhotos();
     updateSigName();
     sig.clear(true); // silent: don't wipe the saved signature from the draft
-    if (state.signature) sig.load(state.signature);
+    if (state.sigDrawUrl) sig.load(state.sigDrawUrl);
+    renderSigMode();
     $$(".screen-errors").forEach((b) => { b.hidden = true; b.innerHTML = ""; });
   }
 
-  function updateSigName() { $("#sig-name").textContent = state.inspector.trim(); }
+  function updateSigName() {
+    $("#sig-name").textContent = state.inspector.trim();
+    $("#sigName").placeholder = state.inspector.trim() || "Your name";
+    refreshSigPreviews();
+  }
 
   // ---------- last inspection (history) ----------
   function trailerKey(t) { return String(t || "").trim().toUpperCase().replace(/\s+/g, ""); }
@@ -623,11 +638,162 @@
 
   // ---------- step 5: review & signature ----------
   const sig = window.SignaturePad($("#sig"), (url) => {
-    state.signature = url;
+    state.sigDrawUrl = url || "";
+    if (state.sigMode === "draw") state.signature = url || null;
     $(".sig-wrap").classList.remove("invalid");
     save();
   });
   $("#sig-clear").addEventListener("click", () => sig.clear());
+
+  // ----- Signature options: Draw it / Pick a style / My signature (same as the Daily Report app)
+  const SIG = window.STX_Sig;
+  function sigNameOf() { return state.sigName.trim() || state.inspector.trim(); }
+
+  function renderSigMode() {
+    $$(".sig-mode button").forEach((b) => b.classList.toggle("on", b.dataset.sigmode === state.sigMode));
+    $$(".sig-panel").forEach((p) => (p.hidden = p.dataset.sigpanel !== state.sigMode));
+    if (state.sigMode === "draw") requestAnimationFrame(() => sig.resize());
+    if (state.sigMode === "type") renderTypedStyles();
+    if (state.sigMode === "photo") renderPhotoSig();
+  }
+
+  function renderTypedStyles() {
+    $("#sigName").value = state.sigName || "";
+    $("#sigName").placeholder = state.inspector.trim() || "Your name";
+    const name = sigNameOf() || "Your name";
+    $("#sig-styles").innerHTML = SIG.SIG_STYLES.map((st) => {
+      const on = state.sigStyle === st.id && !!state.signature;
+      return `<button type="button" data-sigstyle="${st.id}" class="sig-style${on ? " on" : ""}">
+        <span class="sig-style-name" style="font-family:'${st.family}',cursive;font-size:${Math.round(30 * st.scale)}px">${esc(name)}</span>
+        <span class="sig-style-label">${st.label}${on ? " · Signed" : ""}</span></button>`;
+    }).join("");
+  }
+  function refreshSigPreviews() {
+    const name = sigNameOf() || "Your name";
+    $$(".sig-style-name").forEach((el) => (el.textContent = name));
+  }
+
+  function dailyOffer() {
+    const d = SIG.dailySignature();
+    return d && d.url !== settings.mySig ? d : null;
+  }
+  function renderPhotoSig() {
+    const mine = settings.mySig;
+    const d = dailyOffer();
+    let html = "";
+    if (mine) {
+      const on = state.signature === mine;
+      html += `<p class="hint">Tap your signature to sign this report.</p>
+        <button type="button" data-sig-act="use" class="sig-style${on ? " on" : ""}">
+          <span class="mysig-box" style="margin:0;width:100%"><img src="${esc(mine)}" alt="Your saved signature"></span>
+          <span class="sig-style-label">${on ? "My signature · Signed" : "My signature"}</span></button>`;
+    } else {
+      html += `<p class="hint">Sign your name in dark pen on plain white paper, then take a photo of it. You'll drag 4 corners around the signature and the app cleans it up. It's saved on this phone for next time.</p>
+        <div class="row2"><button type="button" class="btn btn-primary" data-sig-act="cam">Take photo</button>
+        <button type="button" class="btn btn-secondary" data-sig-act="lib">From library</button></div>`;
+    }
+    if (d) {
+      html += `<button type="button" class="btn btn-secondary btn-full from-daily" data-sig-act="daily">Use my signature from the Daily Report app</button>`;
+    }
+    $("#sig-photo").innerHTML = html;
+  }
+
+  function setSigMode(mode) {
+    if (mode === state.sigMode) return;
+    state.sigMode = mode;
+    // Like the Daily Report app: switching method means signing again with that method.
+    state.signature = mode === "draw" ? state.sigDrawUrl || null : null;
+    if (mode === "type") state.sigStyle = "";
+    settings.sigMode = mode;
+    saveSettings();
+    $(".sig-wrap").classList.remove("invalid");
+    renderSigMode();
+    save();
+  }
+  $(".sig-mode").addEventListener("click", (e) => {
+    const b = e.target.closest("[data-sigmode]");
+    if (b) setSigMode(b.dataset.sigmode);
+  });
+
+  $("#sig-styles").addEventListener("click", async (e) => {
+    const b = e.target.closest("[data-sigstyle]");
+    if (!b) return;
+    const name = sigNameOf();
+    if (!name) { toast("Enter your name first"); $("#sigName").focus(); return; }
+    const url = await SIG.renderTypedSig(name, b.dataset.sigstyle);
+    if (!url) return;
+    state.sigStyle = b.dataset.sigstyle;
+    state.signature = url;
+    settings.sigStyle = state.sigStyle;
+    saveSettings();
+    renderTypedStyles();
+    save();
+  });
+  let typedTimer = null;
+  function queueTypedSig() {
+    clearTimeout(typedTimer);
+    typedTimer = setTimeout(async () => {
+      if (state.sigMode !== "type" || !state.sigStyle || !state.signature) return;
+      const url = await SIG.renderTypedSig(sigNameOf(), state.sigStyle);
+      if (state.sigMode !== "type" || !state.sigStyle) return;
+      state.signature = url || null;
+      if (!url) renderTypedStyles();
+      save();
+    }, 400);
+  }
+  $("#sigName").addEventListener("input", (e) => {
+    state.sigName = e.target.value;
+    refreshSigPreviews();
+    queueTypedSig();
+    save();
+  });
+
+  // "My signature": photo from paper, kept in Settings on this phone
+  function setMySig(url, { apply } = {}) {
+    const old = settings.mySig;
+    settings.mySig = url || "";
+    if (!url && settings.sigMode === "photo") settings.sigMode = "draw";
+    saveSettings();
+    if (state.sigMode === "photo" && state.signature === old) state.signature = null;
+    if (url && apply && state.sigMode === "photo") state.signature = url;
+    if (current === "sign") renderSigMode();
+    if (current === "settings") renderSettings();
+    save();
+  }
+  let sigCaptureApply = false;
+  function captureMySig(fromLibrary, apply) {
+    sigCaptureApply = !!apply;
+    $(fromLibrary ? "#mysig-lib" : "#mysig-cam").click();
+  }
+  ["#mysig-cam", "#mysig-lib"].forEach((sel) =>
+    $(sel).addEventListener("change", async (e) => {
+      const file = e.target.files && e.target.files[0];
+      e.target.value = "";
+      if (!file) return;
+      const url = await SIG.cropSignature(file, toast);
+      if (!url) return;
+      setMySig(url, { apply: sigCaptureApply });
+      toast("Signature saved");
+    })
+  );
+  function sigAction(act) {
+    if (act === "use" && settings.mySig) {
+      state.signature = settings.mySig;
+      $(".sig-wrap").classList.remove("invalid");
+      renderPhotoSig();
+      save();
+    }
+    if (act === "cam" || act === "lib") captureMySig(act === "lib", current === "sign");
+    if (act === "daily") {
+      const d = SIG.dailySignature();
+      if (d) { setMySig(d.url, { apply: current === "sign" }); toast("Signature copied from the Daily Report app"); }
+    }
+    if (act === "del" && confirm("Remove your saved signature from this phone?")) setMySig("");
+  }
+  document.addEventListener("click", (e) => {
+    const b = e.target.closest("[data-sig-act]");
+    if (b) sigAction(b.dataset.sigAct);
+  });
 
   function urgencyRank(r) { return r.method === "YARD" && r.urgency === "OVERNIGHT" ? 0 : r.method === "SUPERVISOR" ? 1 : 2; }
 
@@ -740,8 +906,13 @@
     }
 
     if (step === "sign" && !state.signature) {
-      $(".sig-wrap").classList.add("invalid");
-      errors.push({ msg: "Inspector signature is required", el: $(".sig-wrap") });
+      const msg = {
+        draw: "Inspector signature is required — sign in the box",
+        type: "Inspector signature is required — tap a signature style",
+        photo: settings.mySig ? "Inspector signature is required — tap your signature" : "Inspector signature is required — add your signature photo or pick another way to sign",
+      }[state.sigMode];
+      if (state.sigMode === "draw") $(".sig-wrap").classList.add("invalid");
+      errors.push({ msg, el: $("#sec-sign") });
     }
     return errors;
   }
@@ -900,6 +1071,16 @@
   // ---------- settings ----------
   function renderSettings() {
     $("#set-name").value = settings.name || "";
+    const d = dailyOffer();
+    $("#set-mysig").innerHTML = (settings.mySig
+      ? `<div class="mysig-box"><img src="${esc(settings.mySig)}" alt="Your saved signature"></div>
+         <p class="hint">Use it on any inspection: Review &amp; Sign, then My signature.</p>
+         <div class="row2"><button type="button" class="btn btn-secondary" data-sig-act="cam">Retake</button>
+         <button type="button" class="btn btn-danger" data-sig-act="del">Remove</button></div>`
+      : `<p class="hint">Sign your name in dark pen on plain white paper, then take a photo of it. You'll drag 4 corners around the signature and the app cleans it up.</p>
+         <div class="row2"><button type="button" class="btn btn-primary" data-sig-act="cam">Take photo</button>
+         <button type="button" class="btn btn-secondary" data-sig-act="lib">From library</button></div>`) +
+      (d ? `<button type="button" class="btn btn-secondary btn-full from-daily" data-sig-act="daily">Use my signature from the Daily Report app</button>` : "");
     $("#app-version").textContent = APP_VERSION;
     const h = readHistory();
     const keys = Object.keys(h).sort((a, b) => a.localeCompare(b, undefined, { numeric: true }));

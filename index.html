@@ -145,13 +145,33 @@
       <section class="card" id="sec-sign">
         <h2>Inspector Signature <span class="req">required</span></h2>
         <p class="hint">By signing, I confirm I inspected this trailer and the information is accurate.</p>
-        <div class="sig-wrap">
-          <canvas id="sig" aria-label="Signature pad"></canvas>
-          <div class="sig-line"><span>X</span></div>
+        <div class="seg sig-mode" role="group" aria-label="How to sign">
+          <button type="button" data-sigmode="draw">Draw it</button>
+          <button type="button" data-sigmode="type">Pick a style</button>
+          <button type="button" data-sigmode="photo">My signature</button>
         </div>
-        <div class="sig-actions">
-          <span id="sig-name" class="sig-name"></span>
-          <button type="button" class="btn btn-ghost" id="sig-clear">Clear</button>
+
+        <div class="sig-panel" data-sigpanel="draw">
+          <div class="sig-wrap">
+            <canvas id="sig" aria-label="Signature pad"></canvas>
+            <div class="sig-line"><span>X</span></div>
+          </div>
+          <div class="sig-actions">
+            <span id="sig-name" class="sig-name"></span>
+            <button type="button" class="btn btn-ghost" id="sig-clear">Clear</button>
+          </div>
+        </div>
+
+        <div class="sig-panel" data-sigpanel="type" hidden>
+          <label>Name to sign
+            <input id="sigName" type="text" autocapitalize="words" maxlength="40" placeholder="Your name">
+          </label>
+          <p class="hint">Tap the style you want. That becomes your signature on this report.</p>
+          <div class="sig-styles" id="sig-styles"></div>
+        </div>
+
+        <div class="sig-panel" data-sigpanel="photo" hidden>
+          <div id="sig-photo"></div>
         </div>
       </section>
     </section>
@@ -176,6 +196,10 @@
         <h2>My name</h2>
         <p class="hint">Fills in the inspector name on new inspections.</p>
         <input id="set-name" type="text" autocomplete="name" autocapitalize="words" maxlength="40" placeholder="First and last name">
+      </section>
+      <section class="card">
+        <h2>My signature (from paper)</h2>
+        <div id="set-mysig"></div>
       </section>
       <section class="card">
         <h2>Last inspections on this phone</h2>
@@ -204,12 +228,16 @@
     <button type="button" class="btn btn-primary btn-big" id="btn-next">Next</button>
   </footer>
 
+  <input type="file" accept="image/*" capture="environment" id="mysig-cam" hidden>
+  <input type="file" accept="image/*" id="mysig-lib" hidden>
+
   <div class="toast" id="toast" role="status" aria-live="polite" hidden></div>
 
   <script src="vendor/jspdf.umd.min.js"></script>
   <script src="assets/logo.js"></script>
   <script src="js/items.js"></script>
   <script src="js/signature.js"></script>
+  <script src="js/mysig.js"></script>
   <script src="js/pdf.js"></script>
   <script src="js/app.js"></script>
 </body>
