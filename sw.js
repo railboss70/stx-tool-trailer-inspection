@@ -1,6 +1,6 @@
 // Offline support: caches the app so it opens with no cell signal.
 // Bump VERSION whenever you change any file so phones pick up the update.
-const VERSION = "stx-tti-v11";
+const VERSION = "stx-tti-v12";
 const FILES = [
   "./", "index.html", "css/style.css", "manifest.webmanifest",
   "js/items.js", "js/signature.js", "js/mysig.js", "js/pdf.js", "js/app.js",

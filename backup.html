@@ -1,0 +1,392 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#0b2545">
+<title>Back up &amp; move</title>
+<style>
+  :root { --navy:#0b2545; --ink:#1b2430; --muted:#5b6675; --line:#d9dee5; --bg:#f4f6f9; --card:#fff; --ok:#1d7a3a; --warn:#b54708; --bad:#b42318; }
+  * { box-sizing:border-box; }
+  body { margin:0; background:var(--bg); color:var(--ink); font:16px/1.45 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif; }
+  header { background:var(--navy); color:#fff; padding:calc(14px + env(safe-area-inset-top)) 16px 14px; }
+  header h1 { margin:0; font-size:20px; }
+  header p { margin:4px 0 0; opacity:.85; font-size:14px; }
+  main { max-width:560px; margin:0 auto; padding:16px 16px calc(32px + env(safe-area-inset-bottom)); }
+  .card { background:var(--card); border:1px solid var(--line); border-radius:12px; padding:16px; margin:0 0 14px; }
+  .card h2 { margin:0 0 6px; font-size:17px; display:flex; gap:10px; align-items:center; }
+  .num { width:26px; height:26px; border-radius:50%; background:var(--navy); color:#fff; font-size:14px; display:inline-flex; align-items:center; justify-content:center; flex:none; }
+  .card p { margin:6px 0; color:var(--muted); font-size:15px; }
+  .btn { display:block; width:100%; margin-top:10px; padding:14px; border-radius:10px; border:0; background:var(--navy); color:#fff; font-size:17px; font-weight:600; text-align:center; text-decoration:none; cursor:pointer; }
+  .btn.alt { background:#fff; color:var(--navy); border:2px solid var(--navy); }
+  .btn.danger { background:var(--bad); }
+  .btn:disabled { opacity:.5; }
+  .status { margin-top:10px; font-size:15px; }
+  .status.ok { color:var(--ok); font-weight:600; }
+  .status.bad { color:var(--bad); font-weight:600; }
+  .status.warn { color:var(--warn); font-weight:600; }
+  .link { word-break:break-all; font-size:14px; background:var(--bg); border:1px solid var(--line); border-radius:8px; padding:8px 10px; margin-top:8px; }
+  .back { display:block; text-align:center; margin:18px 0 0; color:var(--navy); font-weight:600; }
+  .hide { display:none; }
+  ul.sum { margin:8px 0 0; padding-left:20px; color:var(--ink); font-size:15px; }
+</style>
+</head>
+<body>
+<header>
+  <h1 id="title">Back up &amp; move</h1>
+  <p id="sub">Save everything in this app to a file, then load it into the new app.</p>
+</header>
+<main>
+  <section class="card" id="moveNote">
+    <p><b>This app has a new address.</b> Your reports, photos and settings stay on this phone, so follow these 3 steps once to bring them with you.</p>
+  </section>
+
+  <section class="card" id="stepBackup">
+    <h2><span class="num">1</span> Back up this app</h2>
+    <p>Makes one backup file of everything saved in this app. Choose <b>Save to Files</b> (or email it to yourself).</p>
+    <button class="btn" id="backupBtn" type="button">Back up now</button>
+    <div class="status" id="backupStatus"></div>
+    <a class="btn alt hide" id="backupSave">Save the backup file</a>
+  </section>
+
+  <section class="card" id="stepOpen">
+    <h2><span class="num">2</span> Open the new app</h2>
+    <p id="openHelp">Open this link in Safari (iPhone) or Chrome (Android), then <b>Share → Add to Home Screen</b>. Open the app from the new icon.</p>
+    <div class="link" id="newLink"></div>
+    <a class="btn alt" id="newBtn" target="_blank" rel="noopener">Open the new app</a>
+    <button class="btn alt" id="copyBtn" type="button">Copy link</button>
+  </section>
+
+  <section class="card" id="stepRestore">
+    <h2><span class="num" id="restoreNum">3</span> Restore your data</h2>
+    <p id="restoreHelp">In the <b>new</b> app, open this page and pick the backup file you saved.</p>
+    <input type="file" id="file" class="hide">
+    <button class="btn" id="pickBtn" type="button">Choose backup file</button>
+    <div class="status" id="restoreStatus"></div>
+    <ul class="sum hide" id="summary"></ul>
+    <button class="btn danger hide" id="confirmBtn" type="button">Replace and restore</button>
+    <button class="btn alt hide" id="cancelBtn" type="button">Cancel</button>
+  </section>
+
+  <a class="back" href="./">← Back to the app</a>
+</main>
+
+<script>
+(function () {
+  "use strict";
+  var OLD_HOST = "railboss70.github.io";
+  var NEW_HOST = "stx-org.github.io";
+  var FLAG = "stx-move-";
+  var KNOWN_DBS = ["stx-dps", "stx-visa-packet"];
+  var NAMES = {
+    "stx-daily-summary": "STX Daily",
+    "stx-visa-packet": "Visa Packet",
+    "infinity-daily-report": "Subcontractor Daily",
+    "precisiontrack": "PrecisionTrack",
+    "stx-tool-trailer-inspection": "Tool Trailer",
+    "stx-field": "STX Field",
+    "stx-material-transfer": "Material Transfer"
+  };
+  var repo = location.pathname.split("/")[1] || "";
+  var appName = NAMES[repo] || document.title.replace(/^Back up.*$/, "") || "STX app";
+  var host = location.hostname;
+  var isOld = host === OLD_HOST;
+  var isNew = host === NEW_HOST;
+  var $ = function (id) { return document.getElementById(id); };
+
+  $("title").textContent = appName + " — Back up & move";
+  document.title = appName + " backup";
+
+  // The move bar can name where this app now lives (e.g. inside STX Field); otherwise same path, new host.
+  var newUrl = new URL("./", location.href);
+  newUrl.hostname = NEW_HOST;
+  try { var to = new URLSearchParams(location.search).get("to"); if (to) { var t = new URL(to); if (t.protocol === "https:" && t.hostname === NEW_HOST) newUrl = t; } } catch (e) {}
+  $("newLink").textContent = newUrl.href;
+  $("newBtn").href = newUrl.href;
+  var intoField = /\/stx-field\//.test(newUrl.pathname) && repo !== "stx-field";
+  if (intoField) {
+    $("moveNote").innerHTML = "<b>" + appName + " is now part of STX Field</b>, one app with Daily Report, Tool Trailer, Visa Summary and Material Transfer. Your data stays on this phone until you move it, so follow these 3 steps.";
+    $("openHelp").innerHTML = "Open this link in Safari (iPhone) or Chrome (Android), then <b>Share → Add to Home Screen</b>. You only need to add STX Field once, even if you move several apps.";
+  }
+
+  if (!isOld) {
+    // In the new app (or anywhere else), restoring is the main job.
+    $("moveNote").classList.add("hide");
+    $("stepOpen").classList.add("hide");
+    $("restoreNum").textContent = "2";
+    $("restoreHelp").innerHTML = "Pick the backup file you saved from the old app. Everything in it is loaded into this app.";
+    $("sub").textContent = isNew ? "Moved from the old app? Restore your backup here." : "Save everything in this app to a file, or load a backup.";
+    // Put restore first in the new app.
+    $("stepBackup").parentNode.insertBefore($("stepRestore"), $("stepBackup"));
+    $("restoreNum").textContent = "1";
+    $("stepBackup").querySelector(".num").textContent = "2";
+    $("stepBackup").querySelector("h2").lastChild.textContent = " Back up (optional)";
+  } else {
+    $("restoreHelp").innerHTML = "Open the <b>new</b> app, tap <b>Restore your data</b> on the blue bar at the bottom, and pick the backup file you saved in step 1.";
+    $("pickBtn").classList.add("hide");
+  }
+
+  $("copyBtn").onclick = function () {
+    var done = function () { $("copyBtn").textContent = "Copied ✓"; };
+    if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(newUrl.href).then(done, function () {});
+    else { var t = document.createElement("textarea"); t.value = newUrl.href; document.body.appendChild(t); t.select(); try { document.execCommand("copy"); done(); } catch (e) {} t.remove(); }
+  };
+
+  // ---------- helpers ----------
+  function req(r) { return new Promise(function (res, rej) { r.onsuccess = function () { res(r.result); }; r.onerror = function () { rej(r.error); }; }); }
+  function txDone(tx) { return new Promise(function (res, rej) { tx.oncomplete = res; tx.onerror = function () { rej(tx.error); }; tx.onabort = function () { rej(tx.error || new Error("aborted")); }; }); }
+  function blobToDataURL(b) { return new Promise(function (res, rej) { var fr = new FileReader(); fr.onload = function () { res(fr.result); }; fr.onerror = function () { rej(fr.error); }; fr.readAsDataURL(b); }); }
+  function dataURLToBlob(u, type) {
+    var i = u.indexOf(","); var meta = u.slice(0, i); var body = u.slice(i + 1);
+    var bytes;
+    if (/;base64/.test(meta)) { var bin = atob(body); bytes = new Uint8Array(bin.length); for (var k = 0; k < bin.length; k++) bytes[k] = bin.charCodeAt(k); }
+    else bytes = new TextEncoder().encode(decodeURIComponent(body));
+    return new Blob([bytes], { type: type || (meta.split(":")[1] || "").split(";")[0] });
+  }
+  function abToB64(buf) { var b = new Uint8Array(buf), s = "", CH = 0x8000; for (var i = 0; i < b.length; i += CH) s += String.fromCharCode.apply(null, b.subarray(i, i + CH)); return btoa(s); }
+  function b64ToAb(s) { var bin = atob(s), u = new Uint8Array(bin.length); for (var i = 0; i < bin.length; i++) u[i] = bin.charCodeAt(i); return u.buffer; }
+
+  // Turn values IndexedDB can hold (Blobs, Dates, binary) into plain JSON, and back.
+  async function enc(v) {
+    if (v === null || typeof v !== "object") return v;
+    if (typeof File !== "undefined" && v instanceof File) return { __stx: "file", name: v.name, type: v.type, lastModified: v.lastModified, data: await blobToDataURL(v) };
+    if (v instanceof Blob) return { __stx: "blob", type: v.type, data: await blobToDataURL(v) };
+    if (v instanceof Date) return { __stx: "date", v: v.getTime() };
+    if (v instanceof ArrayBuffer) return { __stx: "ab", data: abToB64(v) };
+    if (ArrayBuffer.isView(v)) return { __stx: "view", kind: v.constructor.name, data: abToB64(v.buffer.slice(v.byteOffset, v.byteOffset + v.byteLength)) };
+    if (v instanceof Map) { var me = []; for (var e of v) me.push([await enc(e[0]), await enc(e[1])]); return { __stx: "map", v: me }; }
+    if (v instanceof Set) { var se = []; for (var x of v) se.push(await enc(x)); return { __stx: "set", v: se }; }
+    if (Array.isArray(v)) { var out = new Array(v.length); for (var i = 0; i < v.length; i++) out[i] = await enc(v[i]); return out; }
+    var o = {}; for (var key of Object.keys(v)) o[key] = await enc(v[key]);
+    if (o.__stx !== undefined) o = { __stx: "obj", v: o };
+    return o;
+  }
+  function dec(v) {
+    if (v === null || typeof v !== "object") return v;
+    if (Array.isArray(v)) return v.map(dec);
+    switch (v.__stx) {
+      case "file": try { return new File([dataURLToBlob(v.data, v.type)], v.name, { type: v.type, lastModified: v.lastModified }); } catch (e) { return dataURLToBlob(v.data, v.type); }
+      case "blob": return dataURLToBlob(v.data, v.type);
+      case "date": return new Date(v.v);
+      case "ab": return b64ToAb(v.data);
+      case "view": var C = self[v.kind] || Uint8Array; return new C(b64ToAb(v.data));
+      case "map": return new Map(v.v.map(function (p) { return [dec(p[0]), dec(p[1])]; }));
+      case "set": return new Set(v.v.map(dec));
+      case "obj": v = v.v; break;
+    }
+    var o = {}; for (var k of Object.keys(v)) o[k] = dec(v[k]); return o;
+  }
+
+  async function listDbs() {
+    var names = KNOWN_DBS.slice();
+    try { if (indexedDB.databases) (await indexedDB.databases()).forEach(function (d) { if (d.name && names.indexOf(d.name) < 0) names.push(d.name); }); } catch (e) {}
+    return names;
+  }
+  // Open an existing database without creating or upgrading it. Returns null if it doesn't exist.
+  function openExisting(name) {
+    return new Promise(function (res) {
+      var created = false, r;
+      try { r = indexedDB.open(name); } catch (e) { return res(null); }
+      r.onupgradeneeded = function () { created = true; r.transaction.abort(); };
+      r.onsuccess = function () { res(r.result); };
+      r.onerror = function (e) { if (e && e.preventDefault) e.preventDefault(); res(null); };
+      r.onblocked = function () {};
+      setTimeout(function () { if (created) res(null); }, 4000);
+    });
+  }
+  function lsKeys() { var k = []; for (var i = 0; i < localStorage.length; i++) { var n = localStorage.key(i); if (n && n.indexOf(FLAG) !== 0) k.push(n); } return k; }
+
+  // ---------- back up ----------
+  // File format: one JSON object per line (keeps memory low with many photos).
+  async function makeBackup(progress) {
+    var parts = [], counts = { keys: 0, records: 0, photos: 0 };
+    var line = function (o) { parts.push(JSON.stringify(o) + "\n"); };
+    line({ t: "head", format: "stx-backup", version: 1, app: appName, repo: repo, from: location.origin + location.pathname, createdAt: new Date().toISOString() });
+    lsKeys().forEach(function (k) { line({ t: "ls", k: k, v: localStorage.getItem(k) }); counts.keys++; });
+    var names = await listDbs();
+    for (var n of names) {
+      var db = await openExisting(n);
+      if (!db) continue;
+      var stores = [];
+      var storeNames = Array.prototype.slice.call(db.objectStoreNames);
+      if (storeNames.length) {
+        var tx0 = db.transaction(storeNames, "readonly");
+        storeNames.forEach(function (sn) {
+          var s = tx0.objectStore(sn);
+          stores.push({ name: sn, keyPath: s.keyPath, autoIncrement: s.autoIncrement,
+            indexes: Array.prototype.slice.call(s.indexNames).map(function (iname) { var ix = s.index(iname); return { name: iname, keyPath: ix.keyPath, unique: ix.unique, multiEntry: ix.multiEntry }; }) });
+        });
+      }
+      line({ t: "db", name: n, version: db.version, stores: stores });
+      for (var st of stores) {
+        var tx = db.transaction(st.name, "readonly"), os = tx.objectStore(st.name);
+        var keys = await req(os.getAllKeys());
+        var vals = await req(os.getAll());
+        for (var i = 0; i < vals.length; i++) {
+          var ev = await enc(vals[i]);
+          var s = JSON.stringify(ev); counts.photos += (s.match(/"__stx":"(blob|file)"/g) || []).length;
+          parts.push(JSON.stringify({ t: "rec", db: n, store: st.name, key: st.keyPath == null ? await enc(keys[i]) : undefined }).slice(0, -1) + ',"value":' + s + "}\n");
+          counts.records++;
+          if (progress && i % 10 === 0) progress(counts);
+        }
+      }
+      db.close();
+    }
+    line({ t: "end", keys: counts.keys, records: counts.records });
+    return { blob: new Blob(parts, { type: "application/json" }), counts: counts };
+  }
+
+  var lastFile = null;
+  $("backupBtn").onclick = async function () {
+    var btn = this; btn.disabled = true;
+    var st = $("backupStatus"); st.className = "status"; st.textContent = "Gathering your data…";
+    try {
+      var r = await makeBackup(function (c) { st.textContent = "Gathering your data… " + c.records + " items"; });
+      var d = new Date(), stamp = d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-" + String(d.getDate()).padStart(2, "0");
+      var fname = "STX " + appName + " backup " + stamp + ".json";
+      lastFile = new File([r.blob], fname, { type: "application/json" });
+      var mb = (r.blob.size / 1048576);
+      var empty = r.counts.keys === 0 && r.counts.records === 0;
+      st.className = empty ? "status warn" : "status ok";
+      st.textContent = empty ? "Nothing is saved in this app on this phone yet, so there is nothing to move." :
+        "Backup ready: " + (r.counts.records + r.counts.keys) + " items" + (r.counts.photos ? ", " + r.counts.photos + " photos/files" : "") + " (" + (mb < 0.1 ? "<0.1" : mb.toFixed(1)) + " MB).";
+      try { localStorage.setItem(FLAG + "backed-up", new Date().toISOString()); } catch (e) {}
+      if (!empty) await offerFile(lastFile);
+    } catch (e) {
+      st.className = "status bad"; st.textContent = "Backup failed: " + (e && e.message || e);
+    }
+    btn.disabled = false;
+  };
+
+  async function offerFile(file) {
+    var save = $("backupSave");
+    var url = URL.createObjectURL(file);
+    save.href = url; save.download = file.name; save.classList.remove("hide");
+    save.onclick = async function (ev) {
+      if (navigator.canShare && navigator.canShare({ files: [file] })) {
+        ev.preventDefault();
+        try { await navigator.share({ files: [file], title: file.name }); } catch (e) { if (e && e.name !== "AbortError") { location.href = url; } }
+      }
+    };
+    if (navigator.canShare && navigator.canShare({ files: [file] })) {
+      try { await navigator.share({ files: [file], title: file.name }); } catch (e) { /* needs a tap; the button stays */ }
+    } else {
+      save.click();
+    }
+  }
+
+  // ---------- restore ----------
+  function parseBackup(text) {
+    var out = { head: null, ls: [], dbs: [], recs: {} };
+    var trimmed = text.replace(/^\uFEFF/, "");
+    var lines = trimmed.split("\n");
+    for (var i = 0; i < lines.length; i++) {
+      var L = lines[i]; if (!L.trim()) continue;
+      var o = JSON.parse(L);
+      if (o.t === "head") out.head = o;
+      else if (o.t === "ls") out.ls.push(o);
+      else if (o.t === "db") out.dbs.push(o);
+      else if (o.t === "rec") { var k = o.db + "\u0000" + o.store; (out.recs[k] = out.recs[k] || []).push(o); }
+      lines[i] = null;
+    }
+    if (!out.head || out.head.format !== "stx-backup") throw new Error("This isn't an STX backup file.");
+    return out;
+  }
+  // Only what this backup would overwrite counts. A fresh install saves a few small defaults
+  // (under ~1 KB), and other apps' data (e.g. inside STX Field) is left alone.
+  async function existingData(b) {
+    var found = b.ls.filter(function (o) { var v = localStorage.getItem(o.k); return v != null && v !== o.v && v.length > 1200; }).length, recs = 0;
+    var names = b.dbs.map(function (d) { return d.name; });
+    for (var n of names) {
+      var db = await openExisting(n); if (!db) continue;
+      var sn = Array.prototype.slice.call(db.objectStoreNames);
+      if (sn.length) { var tx = db.transaction(sn, "readonly"); for (var s of sn) recs += await req(tx.objectStore(s).count()); }
+      db.close();
+    }
+    return found + recs;
+  }
+  function openForRestore(spec) {
+    return new Promise(function (res, rej) {
+      var r;
+      var make = function (db) {
+        spec.stores.forEach(function (s) {
+          if (db.objectStoreNames.contains(s.name)) return;
+          var os = db.createObjectStore(s.name, { keyPath: s.keyPath == null ? undefined : s.keyPath, autoIncrement: !!s.autoIncrement });
+          (s.indexes || []).forEach(function (ix) { os.createIndex(ix.name, ix.keyPath, { unique: ix.unique, multiEntry: ix.multiEntry }); });
+        });
+      };
+      try { r = indexedDB.open(spec.name, spec.version || 1); } catch (e) { return rej(e); }
+      r.onupgradeneeded = function () { make(r.result); };
+      r.onsuccess = function () { res(r.result); };
+      r.onerror = function (e) {
+        // The new app already has a newer database: open it as it is.
+        if (r.error && r.error.name === "VersionError") { if (e.preventDefault) e.preventDefault(); req(indexedDB.open(spec.name)).then(res, rej); }
+        else rej(r.error);
+      };
+    });
+  }
+  async function restore(b) {
+    var skipped = [];
+    b.ls.forEach(function (o) { try { localStorage.setItem(o.k, o.v); } catch (e) { skipped.push(o.k); } });
+    for (var spec of b.dbs) {
+      var db = await openForRestore(spec);
+      for (var s of spec.stores) {
+        if (!db.objectStoreNames.contains(s.name)) { skipped.push(spec.name + "/" + s.name); continue; }
+        var rows = b.recs[spec.name + "\u0000" + s.name] || [];
+        var tx = db.transaction(s.name, "readwrite"), os = tx.objectStore(s.name);
+        os.clear();
+        rows.forEach(function (row) { var v = dec(row.value); if (os.keyPath == null) os.put(v, dec(row.key)); else os.put(v); });
+        await txDone(tx);
+      }
+      db.close();
+    }
+    return skipped;
+  }
+
+  var pending = null;
+  $("pickBtn").onclick = function () { $("file").value = ""; $("file").click(); };
+  $("file").onchange = async function () {
+    var f = this.files && this.files[0]; if (!f) return;
+    var st = $("restoreStatus"); st.className = "status"; st.textContent = "Reading the backup…";
+    $("summary").classList.add("hide"); $("confirmBtn").classList.add("hide"); $("cancelBtn").classList.add("hide");
+    try {
+      var b = parseBackup(await f.text());
+      var recs = 0; Object.keys(b.recs).forEach(function (k) { recs += b.recs[k].length; });
+      var sum = $("summary"); sum.innerHTML = "";
+      var add = function (t) { var li = document.createElement("li"); li.textContent = t; sum.appendChild(li); };
+      add("From: " + (b.head.app || "STX app") + ", made " + new Date(b.head.createdAt).toLocaleString());
+      add((b.ls.length + recs) + " saved items" + (b.dbs.length ? " (including photos and files)" : ""));
+      if (b.head.repo && repo && b.head.repo !== repo) add("Heads up: this backup came from " + (NAMES[b.head.repo] || b.head.repo) + ", not " + appName + ".");
+      sum.classList.remove("hide");
+      pending = b;
+      var have = await existingData(b);
+      if (have > 0) {
+        st.className = "status warn";
+        st.textContent = "This app already has data on this phone. Restoring replaces it with what's in the backup.";
+        $("confirmBtn").classList.remove("hide"); $("cancelBtn").classList.remove("hide");
+      } else {
+        await doRestore();
+      }
+    } catch (e) {
+      st.className = "status bad"; st.textContent = "Couldn't read that file: " + (e && e.message || e);
+    }
+  };
+  $("cancelBtn").onclick = function () { pending = null; $("confirmBtn").classList.add("hide"); this.classList.add("hide"); $("restoreStatus").textContent = "Restore cancelled. Nothing was changed."; $("restoreStatus").className = "status"; };
+  $("confirmBtn").onclick = function () { doRestore(); };
+  async function doRestore() {
+    var st = $("restoreStatus"); st.className = "status"; st.textContent = "Restoring…";
+    $("confirmBtn").classList.add("hide"); $("cancelBtn").classList.add("hide");
+    try {
+      var skipped = await restore(pending);
+      try { localStorage.setItem(FLAG + "restored", new Date().toISOString()); } catch (e) {}
+      st.className = "status ok";
+      st.innerHTML = "Done — your data is restored." + (skipped.length ? " (" + skipped.length + " item(s) couldn't be loaded.)" : "") + ' <a href="./">Open the app →</a>';
+    } catch (e) {
+      st.className = "status bad"; st.textContent = "Restore failed: " + (e && e.message || e);
+    }
+    pending = null;
+  }
+})();
+</script>
+</body>
+</html>
